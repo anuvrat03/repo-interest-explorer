@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Repo Interest Explorer & Saver</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: #f0f2f5;
+      margin: 0;
+      padding: 16px;
+      color: #1e2a3e;
+    }
+    .app { max-width: 1040px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.05);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, select, button {
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      font-size: 0.95rem;
+    }
+    button { background: #1e3c72; color: #fff; border: none; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #eef2f7; color: #1e2a3e; }
+    .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .chip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: #e6ecf5;
+      color: #1e3c72;
+      font-size: 0.85rem;
+      cursor: pointer;
+      border: none;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+    .repo {
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .meta { font-size: 0.82rem; color: #475569; }
+    iframe {
+      width: 100%;
+      height: 360px;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      background: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <h1>GitHub Repo Explorer & Saver</h1>
+      <div class="row">
+        <input id="queryInput" type="search" placeholder="Topics or keywords (e.g. exif, apps-script)" style="flex:1;min-width:200px;" />
+        <select id="langSelect">
+          <option value="">Any language</option>
+          <option value="HTML">HTML</option>
+          <option value="JavaScript">JavaScript</option>
+          <option value="Python">Python</option>
+        </select>
+        <button id="searchBtn" type="button">Explore</button>
+      </div>
+      <div class="chips" id="presetChips"></div>
+      <p id="status" class="meta" style="margin-top:10px;">Ready.</p>
+    </div>
+
+    <div class="card" id="previewCard" style="display:none;">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+        <strong id="previewTitle">Try Preview</strong>
+        <button class="secondary" id="closePreviewBtn" type="button">Close</button>
+      </div>
+      <iframe id="previewFrame" sandbox="allow-scripts allow-same-origin"></iframe>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 10px;font-size:1.1rem;">Matching Repositories</h2>
+      <div id="results" class="grid"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+        <h2 style="margin:0;font-size:1.1rem;">Saved Shortlist (<span id="savedCount">0</span>)</h2>
+        <div class="row">
+          <button class="secondary" id="exportMdBtn" type="button">Copy Markdown</button>
+          <button class="secondary" id="clearSavedBtn" type="button">Clear</button>
+        </div>
+      </div>
+      <div id="savedList" class="grid"></div>
+    </div>
+  </div>
+
+  <script>
+    const PRESETS = ["exif browser", "google apps script", "panchang", "pharmaceutical formulation", "web utility"];
+    const STORAGE_KEY = "saved_github_repos_v1";
+
+    const queryInput = document.getElementById("queryInput");
+    const langSelect = document.getElementById("langSelect");
+    const searchBtn = document.getElementById("searchBtn");
+    const presetChips = document.getElementById("presetChips");
+    const statusEl = document.getElementById("status");
+    const resultsEl = document.getElementById("results");
+    const savedListEl = document.getElementById("savedList");
+    const savedCountEl = document.getElementById("savedCount");
+    const previewCard = document.getElementById("previewCard");
+    const previewTitle = document.getElementById("previewTitle");
+    const previewFrame = document.getElementById("previewFrame");
+
+    function getSaved() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); }
+      catch { return []; }
+    }
+
+    function setSaved(list) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      renderSaved();
+    }
+
+    function renderSaved() {
+      const saved = getSaved();
+      savedCountEl.textContent = saved.length;
+      if (!saved.length) {
+        savedListEl.innerHTML = '<p class="meta">No saved repos yet.</p>';
+        return;
+      }
+      savedListEl.innerHTML = saved.map(r => `
+        <div class="repo">
+          <strong><a href="${r.html_url}" target="_blank" rel="noopener">${r.full_name}</a></strong>
+          <div class="meta">★ ${r.stargazers_count} · ${r.language || "N/A"}</div>
+          <div class="row">
+            ${r.homepage ? `<button class="secondary" onclick="openPreview('${r.full_name}','${r.homepage}')">Try Demo</button>` : ""}
+            <button class="secondary" onclick="removeSaved('${r.full_name}')">Remove</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    window.removeSaved = (fullName) => {
+      setSaved(getSaved().filter(r => r.full_name !== fullName));
+    };
+
+    window.openPreview = (title, url) => {
+      previewTitle.textContent = `Try Preview: ${title}`;
+      previewFrame.src = url;
+      previewCard.style.display = "block";
+      previewCard.scrollIntoView({ behavior: "smooth" });
+    };
+
+    function saveRepo(repo) {
+      const saved = getSaved();
+      if (saved.some(r => r.full_name === repo.full_name)) return;
+      saved.unshift({
+        full_name: repo.full_name,
+        html_url: repo.html_url,
+        homepage: repo.homepage || "",
+        language: repo.language || "",
+        stargazers_count: repo.stargazers_count
+      });
+      setSaved(saved);
+    }
+
+    async function searchRepos() {
+      const qBase = queryInput.value.trim() || PRESETS[0];
+      const lang = langSelect.value ? `+language:${encodeURIComponent(langSelect.value)}` : "";
+      const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(qBase)}${lang}&sort=stars&per_page=12`;
+
+      statusEl.textContent = "Searching GitHub...";
+      resultsEl.innerHTML = "";
+
+      try {
+        const res = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
+        if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+        const data = await res.json();
+        const items = data.items || [];
+        statusEl.textContent = `Found ${items.length} repositories for "${qBase}".`;
+
+        resultsEl.innerHTML = items.map((r, i) => `
+          <div class="repo">
+            <strong><a href="${r.html_url}" target="_blank" rel="noopener">${r.full_name}</a></strong>
+            <div class="meta">${r.description || "No description"}</div>
+            <div class="meta">★ ${r.stargazers_count} · ${r.language || "N/A"} ${r.has_pages ? "· Pages" : ""}</div>
+            <div class="row">
+              ${r.homepage ? `<button class="secondary" data-try="${i}">Try Demo</button>` : ""}
+              <button data-save="${i}">Save</button>
+            </div>
+          </div>
+        `).join("");
+
+        resultsEl.querySelectorAll("[data-save]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            saveRepo(items[Number(btn.dataset.save)]);
+            btn.textContent = "Saved";
+          });
+        });
+        resultsEl.querySelectorAll("[data-try]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const r = items[Number(btn.dataset.try)];
+            openPreview(r.full_name, r.homepage);
+          });
+        });
+      } catch (err) {
+        statusEl.textContent = `Search failed: ${err.message} (if rate-limited, wait a minute or add a GitHub token).`;
+      }
+    }
+
+    PRESETS.forEach(term => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.textContent = term;
+      chip.onclick = () => { queryInput.value = term; searchRepos(); };
+      presetChips.appendChild(chip);
+    });
+
+    document.getElementById("closePreviewBtn").onclick = () => {
+      previewFrame.src = "about:blank";
+      previewCard.style.display = "none";
+    };
+
+    document.getElementById("clearSavedBtn").onclick = () => setSaved([]);
+
+    document.getElementById("exportMdBtn").onclick = async () => {
+      const md = getSaved().map(r => `- [${r.full_name}](${r.html_url}) (★ ${r.stargazers_count})`).join("\n");
+      if (!md) return;
+      await navigator.clipboard.writeText(md);
+      statusEl.textContent = "Copied saved shortlist as Markdown.";
+    };
+
+    searchBtn.onclick = searchRepos;
+    queryInput.value = PRESETS[0];
+    renderSaved();
+    searchRepos();
+  </script>
+</body>
+</html>
